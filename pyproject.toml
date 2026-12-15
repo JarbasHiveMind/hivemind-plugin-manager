@@ -8,7 +8,7 @@ description = "plugin manager for hivemind-core"
 readme = "README.md"
 authors = [{ name = "jarbasAI", email = "jarbasai@mailfence.com" }]
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["hivemind", "plugins", "plugin-manager"]
 dynamic = ["version"]
 dependencies = [
