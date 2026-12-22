@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.2a2](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.11.2a2) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.11.2a1...0.11.2a2)
+
+**Merged pull requests:**
+
+- chore: require Python 3.11 or later [\#73](https://github.com/JarbasHiveMind/hivemind-plugin-manager/pull/73) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.11.2a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.11.2a1) (2026-11-27)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.11.1a1...0.11.2a1)
