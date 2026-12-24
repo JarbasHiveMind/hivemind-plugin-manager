@@ -309,6 +309,10 @@ Additional field: `agent_protocol: Optional[AgentProtocol]`.
 `__post_init__` (`protocols.py:96`) auto-populates `agent_protocol` from `hm_protocol` if
 not provided explicitly.
 
+`handle_agent_message(message, client) -> bool` takes a message that a client sent for the agent
+bus. The default returns `False`, which leaves the message to the bus. See
+[Agent Messages](plugins/binary-protocol.md#agent-messages).
+
 All handler methods are concrete no-ops (log a warning). See
 [Binary Protocol Plugin Guide](plugins/binary-protocol.md#handler-methods) for the full
 list with signatures.
