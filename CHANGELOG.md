@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.13.0a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.12.0a1...0.13.0a1)
+
+**Merged pull requests:**
+
+- feat: database writes that can not lose a change of another writer [\#77](https://github.com/JarbasHiveMind/hivemind-plugin-manager/pull/77) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.12.0a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.12.0a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.11.2a2...0.12.0a1)
