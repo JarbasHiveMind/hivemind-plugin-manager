@@ -1,8 +1,10 @@
 import abc
+import copy
 import json
+import threading
 import warnings
 from dataclasses import dataclass, field, fields
-from typing import List, Dict, Union, Any, ClassVar, Optional, Iterable
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Optional, Union
 
 
 ClientDict = Dict[str, Any]
@@ -11,6 +13,14 @@ ClientTypes = Union[None, 'Client',
                     ClientDict,  # dict
                     List[Union[str, ClientDict, 'Client']]  # list of dicts/json/Client
                 ]
+
+
+class KeyInUseError(ValueError):
+    """Another client holds the access key."""
+
+
+# for the backends that have no lock of their own, see AbstractDB.insert_item
+_FALLBACK_LOCK = threading.Lock()
 
 
 def cast2client(ret: ClientTypes) -> Optional[Union['Client', List['Client']]]:
@@ -255,6 +265,13 @@ class Client:
             return self.serialize() == other.serialize()
         return False
 
+    def same_row(self, other: 'Client') -> bool:
+        """Whether both hold the same values, ``last_seen`` excepted."""
+        mine, theirs = dict(self.__dict__), dict(other.__dict__)
+        mine.pop("last_seen")
+        theirs.pop("last_seen")
+        return mine == theirs
+
     def __repr__(self) -> str:
         """
         Returns a string representation of the Client instance.
@@ -319,10 +336,93 @@ class AbstractDB(abc.ABC):
     subfolder: str = "hivemind-core"
     password: Optional[str] = None
 
+    # True when insert_item, replace_item_if_unchanged and touch_item are safe
+    # against a writer in another process
+    atomic_writes: ClassVar[bool] = False
+
+    def insert_item(self, client: Client) -> int:
+        """Store a new client under a new id, and save it.
+
+        The defaults of this method and of the two below use the older
+        methods. They hold a lock in this process only, so a backend that
+        two processes can open must override the three and set
+        ``atomic_writes``.
+
+        Args:
+            client: The client to be added. Its ``client_id`` is ignored.
+
+        Returns:
+            The id: higher than each id in the database, so the id of a
+            revoked client is not used again.
+
+        Raises:
+            KeyInUseError: a row holds the access key.
+            Exception: the database failed, and the client is not stored.
+        """
+        with _FALLBACK_LOCK:
+            if self.get_client_by_api_key(client.api_key) is not None:
+                raise KeyInUseError(f"client '{client.name}' was not added: "
+                                    f"another client holds its access key")
+            client = copy.deepcopy(client)
+            client.client_id = max((c.client_id for c in self), default=0) + 1
+            self._write_or_raise(self.add_item, client)
+            return client.client_id
+
+    def replace_item_if_unchanged(self, old: Client, new: Client) -> bool:
+        """Write ``new`` when the row still equals ``old``, and save it.
+
+        ``last_seen`` is not compared, and the row keeps its own value.
+
+        Args:
+            old: The client as it was read. It must not be the object that
+                the caller changed.
+            new: The changed client, with the same ``client_id``.
+
+        Returns:
+            False when the row changed or is gone. Nothing is written then.
+
+        Raises:
+            ValueError: the two have different ids.
+            Exception: the database failed, and nothing is written.
+        """
+        if old.client_id != new.client_id:
+            raise ValueError("old and new must have the same client_id")
+        with _FALLBACK_LOCK:
+            row = self.get_client_by_id(old.client_id)
+            if row is None or not row.same_row(old):
+                return False
+            new = copy.deepcopy(new)
+            new.last_seen = row.last_seen
+            self._write_or_raise(self.update_item, new)
+            return True
+
+    def touch_item(self, client_id: int, api_key: str, last_seen: float) -> bool:
+        """Write ``last_seen`` and no other field, and save it.
+
+        Returns:
+            False when the row is gone or does not hold ``api_key``: the
+            client was revoked. Nothing is written then.
+
+        Raises:
+            Exception: the database failed, and nothing is written.
+        """
+        with _FALLBACK_LOCK:
+            row = self.get_client_by_id(client_id)
+            if row is None or row.api_key != api_key:
+                return False
+            row.last_seen = last_seen
+            self._write_or_raise(self.update_item, row)
+            return True
+
+    def _write_or_raise(self, write: Callable[[Client], bool], client: Client) -> None:
+        if not (write(client) and self.commit()):
+            raise RuntimeError(f"{type(self).__name__} did not save client "
+                               f"{client.client_id}")
+
     @abc.abstractmethod
     def add_item(self, client: Client) -> bool:
         """
-        Add a client to the database.
+        Add a client to the database. A row with the same id is replaced.
 
         Args:
             client: The client to be added.

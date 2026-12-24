@@ -44,6 +44,27 @@ def __iter__(self) -> Iterable[Client]: ...
 | `sync()` | No-op; override to reload from disk | `database.py:252` |
 | `commit()` | Returns `True`; override to flush writes | `database.py:256` |
 
+### Writes that are safe between processes
+
+The server and the `hivemind-core` command open the same database. Three methods write it
+without the loss of a change that the other process makes at the same time:
+
+| Method | Does | Returns |
+|---|---|---|
+| `insert_item(client)` | stores a new client under a new id; raises `KeyInUseError` when a row holds the access key | the id |
+| `replace_item_if_unchanged(old, new)` | writes `new` when the row still equals `old`; does not compare or write `last_seen` | `False` when the row changed or is gone |
+| `touch_item(client_id, api_key, last_seen)` | writes `last_seen` only | `False` when the row does not hold `api_key` |
+
+Each method saves the change before it returns, and raises when the database fails.
+
+`AbstractDB` has a default for each method. The defaults use `add_item`, `update_item` and
+`commit`, and they hold a lock in one process only. Override the three methods when two
+processes can open your database: do the read, the comparison and the write in one
+transaction or under one lock. Then set `atomic_writes = True` on the class.
+`Client.same_row(other)` compares two clients without `last_seen`.
+
+A new id must be higher than each id in the database, also the ids of revoked clients.
+
 ### Dataclass fields
 
 ```python

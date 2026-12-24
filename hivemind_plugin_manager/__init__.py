@@ -3,7 +3,8 @@ from typing import Optional, Dict, Any, Union, Type
 
 from ovos_utils.log import LOG
 from importlib.metadata import entry_points
-from hivemind_plugin_manager.database import AbstractDB, AbstractRemoteDB
+from hivemind_plugin_manager.database import (AbstractDB, AbstractRemoteDB,
+                                              KeyInUseError)
 from hivemind_plugin_manager.policy import (DenyCodes, Mutation, PolicyPlugin,
                                              Verdict)
 from hivemind_plugin_manager.protocols import (AgentProtocol,
@@ -24,6 +25,7 @@ __all__ = [
     "DatabaseFactory",
     "DenyCodes",
     "HiveMindPluginTypes",
+    "KeyInUseError",
     "Mutation",
     "NetworkProtocol",
     "NetworkProtocolFactory",
