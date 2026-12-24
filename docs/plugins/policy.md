@@ -69,7 +69,7 @@ on `client.is_admin` at the top of `review`.
 |---|---|---|
 | `review(message, client)` | A Mycroft `Message` is about to be forwarded to the agent bus. | Returns `Verdict.allow()`. |
 | `review_binary(payload, client)` | A binary payload (e.g. raw audio) is about to be forwarded. | Returns `Verdict.allow()`. |
-| `observe(message, client)` | A message was successfully emitted to the bus. Use for counters, audit logs, telemetry. | No-op. |
+| `observe(message, client)` | A message was successfully emitted to the bus, or the binary plugin took it. Use for counters, audit logs, telemetry. | No-op. |
 
 All three are **synchronous**. The chain runner in `hivemind-core` is
 synchronous; introducing an async variant would require a coordinated
@@ -258,7 +258,7 @@ class IntentQuotaPolicy(PolicyPlugin):
         return Verdict.allow()
 
     def observe(self, message, client):
-        # Only count messages that were actually emitted to the bus —
+        # Only admitted messages arrive here —
         # denials don't increment the counter.
         if message.msg_type != "recognizer_loop:utterance":
             return
