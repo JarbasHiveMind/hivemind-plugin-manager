@@ -191,6 +191,7 @@ class AbstractDB(abc.ABC):
     subfolder: str = "hivemind-core"
     password: Optional[str] = None
 
+    atomic_writes: ClassVar[bool] = False
     SCHEMA_VERSION: ClassVar[int] = 2  # bumped 2024-05 for legacy-blacklist purge
 ```
 
@@ -203,6 +204,9 @@ class AbstractDB(abc.ABC):
 | `delete_item` | no | `(client) -> bool` - tombstone pattern | `database.py:323` |
 | `update_item` | no | `(client) -> bool` - calls `add_item` | `database.py:337` |
 | `replace_item` | no | `(old, new) -> bool` | `database.py:349` |
+| `insert_item` | no | `(client) -> int` - stores under a new id, raises `KeyInUseError`, or `ValueError` for the key `revoked` | `database.py:346` |
+| `replace_item_if_unchanged` | no | `(old, new) -> bool` - `False` when the row changed, raises `KeyInUseError` | `database.py:393` |
+| `touch_item` | no | `(client_id, api_key, last_seen) -> bool` - writes `last_seen` only | `database.py:434` |
 | `sync` | no | `()` - no-op | `database.py:394` |
 | `migrate` | no | `(from_version: int) -> None` - schema migration hook (default no-op); backends override for their persisted on-disk shape | `database.py:405` |
 | `commit` | no | `() -> True` | `database.py:420` |
