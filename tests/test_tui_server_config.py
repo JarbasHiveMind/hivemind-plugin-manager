@@ -69,7 +69,7 @@ class TestServerConfigGuard(unittest.TestCase):
         with open(self.path) as f:
             data = json.load(f)
         self.assertEqual(data["admin_pass"], "secret")
-        self.assertEqual(data["network_protocol"]["module"], "p")
+        self.assertIn("p", data["network_protocol"])
 
     def test_valid_file_keeps_other_settings(self):
         with open(self.path, "w") as f:
@@ -79,10 +79,82 @@ class TestServerConfigGuard(unittest.TestCase):
         with open(self.path) as f:
             data = json.load(f)
         self.assertEqual(data["admin_pass"], "secret")
-        self.assertEqual(data["network_protocol"]["module"], "p")
+        self.assertIn("p", data["network_protocol"])
 
     def test_absent_file_is_created(self):
         result = self._set()
         self.assertEqual(result.exit_code, 0, result.output)
         with open(self.path) as f:
-            self.assertEqual(json.load(f)["network_protocol"]["module"], "p")
+            self.assertIn("p", json.load(f)["network_protocol"])
+
+
+class TestGetAndSet(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        env = mock.patch.dict(os.environ, {
+            "XDG_CONFIG_HOME": os.path.join(self._tmp.name, "config"),
+            "XDG_DATA_HOME": os.path.join(self._tmp.name, "data")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.path = os.path.join(self._tmp.name, "config", "hivemind-core",
+                                 "server.json")
+
+    def _write(self, data):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "w") as f:
+            json.dump(data, f)
+
+    def _saved(self):
+        with open(self.path) as f:
+            return json.load(f)
+
+    def _run(self, *args):
+        with mock.patch.object(tui, "list_plugins", return_value=["p"]):
+            result = CliRunner().invoke(tui.cli, list(args))
+        self.assertEqual(result.exit_code, 0, (result.output, result.exception))
+        return result.output.split()
+
+    def test_get_prints_the_module_that_is_set(self):
+        for kind, key in (("agent", "agent_protocol"),
+                          ("binary", "binary_protocol"),
+                          ("database", "database")):
+            with self.subTest(kind=kind):
+                self._write({key: {"module": "mine"}})
+                self.assertEqual(self._run("get", kind), ["mine"])
+
+    def test_get_network_prints_the_transports(self):
+        self._write({"network_protocol": {"a": {}, "b": {"port": 1}}})
+        self.assertEqual(self._run("get", "network"), ["a", "b"])
+
+    def test_set_network_adds_a_transport_and_keeps_the_others(self):
+        self._write({"network_protocol": {"a": {"port": 5700}}})
+        self._run("set", "network", "p")
+        self.assertEqual(self._saved(),
+                         {"network_protocol": {"a": {"port": 5700}, "p": {}}})
+
+    def test_set_network_removes_the_module_key(self):
+        self._write({"network_protocol": {"module": "p", "p": {"port": 1}}})
+        self._run("set", "network", "p")
+        self.assertEqual(self._saved(), {"network_protocol": {"p": {"port": 1}}})
+
+    def test_set_network_without_a_file_keeps_the_default_transport(self):
+        self._run("set", "network", "p")
+        self.assertEqual(sorted(self._saved()["network_protocol"]),
+                         ["hivemind-websocket-plugin", "p"])
+
+    def test_set_writes_only_what_it_changes(self):
+        self._write({"admin_pass": "secret"})
+        self._run("set", "agent", "p")
+        self.assertEqual(self._saved(), {"admin_pass": "secret",
+                                         "agent_protocol": {"module": "p"}})
+
+    def test_reading_commands_write_nothing(self):
+        for args in (("show-config",), ("get", "network"), ("get", "database")):
+            with self.subTest(args=args):
+                self._run(*args)
+                self.assertFalse(os.path.exists(self.path))
+
+    def test_the_default_database_is_the_one_of_hivemind_core(self):
+        self.assertEqual(self._run("get", "database"),
+                         ["hivemind-sqlite-db-plugin"])

@@ -1,3 +1,4 @@
+import copy
 import json
 import os.path
 from typing import List
@@ -15,19 +16,14 @@ _DEFAULT = {
                            "port": 8181
                        }},
     "binary_protocol": {"module": None},
-    "network_protocol": {"module": "hivemind-websocket-plugin",
-                         "hivemind-websocket-plugin": {
+    # each key is a transport that hivemind-core starts
+    "network_protocol": {"hivemind-websocket-plugin": {
                              "host": "0.0.0.0",
                              "port": 5678,
                              "ssl": False,
                              "cert_dir": f"{xdg_data_home()}/hivemind",
                              "cert_name": "hivemind"
                          }},
-    "database": {"module": "hivemind-json-db-plugin",
-                 "hivemind-json-db-plugin": {
-                     "name": "clients",
-                     "subfolder": "hivemind-core"
-                 }}
 }
 
 mapping = {
@@ -56,8 +52,19 @@ class ServerConfigError(click.ClickException):
     """server.json exists but cannot be used; it is never overwritten."""
 
 
-def get_server_config() -> JsonStorageXDG:
-    """from ~/.config/hivemind-core/server.json """
+def _default_database() -> dict:
+    """The backend that hivemind-core picks when server.json names none."""
+    base = os.path.join(xdg_data_home(), "hivemind-core")
+    module = "hivemind-sqlite-db-plugin"
+    if os.path.isfile(os.path.join(base, "clients.json")) and \
+            not os.path.isfile(os.path.join(base, "clients.db")):
+        module = "hivemind-json-db-plugin"
+    return {"module": module,
+            module: {"name": "clients", "subfolder": "hivemind-core"}}
+
+
+def load_server_config() -> JsonStorageXDG:
+    """The saved ~/.config/hivemind-core/server.json, without defaults."""
     path = os.path.join(xdg_config_home(), "hivemind-core", "server.json")
     parsed = None
     if os.path.isfile(path):
@@ -73,17 +80,16 @@ def get_server_config() -> JsonStorageXDG:
     db = JsonStorageXDG("server",
                         xdg_folder=xdg_config_home(),
                         subfolder="hivemind-core")
-    if parsed is None:
-        # create file if it doesnt exist
-        db.merge(_DEFAULT)
-        db.store()
-    else:
+    if parsed is not None:
         db.clear()
         db.update(parsed)
-    # ensure no missing top level values
-    for k in [_ for _ in _DEFAULT if _ not in db]:
-        db[k] = _DEFAULT[k]
     return db
+
+
+def get_server_config() -> dict:
+    """The saved configuration with the defaults filled in. Writes nothing."""
+    defaults = copy.deepcopy({**_DEFAULT, "database": _default_database()})
+    return {**defaults, **load_server_config()}
 
 
 def list_plugins(plugin_type: str) -> List[str]:
@@ -125,8 +131,17 @@ def set_plugin(plugin_type, plugin_name):
         click.echo(f"Plugin '{plugin_name}' not available for '{plugin_type}'.", err=True)
         return
 
-    config = get_server_config()
-    config[mapping[plugin_type]]["module"] = plugin_name
+    config = load_server_config()
+    key = mapping[plugin_type]
+    if plugin_type == HiveMindPluginTypes.NETWORK_PROTOCOL:
+        block = config.get(key)
+        if not isinstance(block, dict):
+            block = copy.deepcopy(_DEFAULT[key])
+        block.pop("module", None)  # not a transport
+        block.setdefault(plugin_name, {})
+        config[key] = block
+    else:
+        config.setdefault(key, {})["module"] = plugin_name
     config.store()
     click.echo(f"Set {plugin_type} to {plugin_name}.")
 
@@ -141,8 +156,13 @@ def get_plugin(plugin_type):
     plugin_type = cast_to_enum(plugin_type)
     config = get_server_config()
     key = mapping[plugin_type]
-    if key in config and "module" in config[key]:
-        click.echo(config[plugin_type]["module"])
+    block = config.get(key) or {}
+    if plugin_type == HiveMindPluginTypes.NETWORK_PROTOCOL:
+        names = [name for name in block if name != "module"]
+    else:
+        names = [block["module"]] if block.get("module") else []
+    if names:
+        click.echo("\n".join(names))
     else:
         click.echo(f"No plugin set for {plugin_type}.")
 
