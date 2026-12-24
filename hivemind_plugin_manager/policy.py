@@ -153,7 +153,7 @@ class PolicyPlugin(_SubProtocol):
       Default impl returns ``Verdict.allow()`` so plugins ignore
       binaries unless they care.
     - :meth:`observe` — called after a message was successfully
-      emitted to the bus. Use for counters, audit logs, telemetry. Must
+      emitted to the bus, or taken by the binary plugin. Use for counters, audit logs, telemetry. Must
       not raise.
 
     The chain runner in ``hivemind-core`` catches any unhandled
