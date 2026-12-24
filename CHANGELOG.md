@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.12.0a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.11.2a2...0.12.0a1)
+
+**Merged pull requests:**
+
+- feat: a binary plugin can take a message that a client sent for the agent [\#76](https://github.com/JarbasHiveMind/hivemind-plugin-manager/pull/76) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.11.2a2](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.11.2a2) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.11.2a1...0.11.2a2)
