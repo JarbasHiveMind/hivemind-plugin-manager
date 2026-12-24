@@ -1,5 +1,8 @@
 import unittest
+from dataclasses import dataclass
 from unittest.mock import MagicMock
+
+from ovos_bus_client.message import Message
 
 from hivemind_plugin_manager.protocols import (
     AgentProtocol,
@@ -188,6 +191,15 @@ class TestBinaryDataHandlerProtocol(unittest.TestCase):
         hm = MagicMock(agent_protocol=other)
         p = BinaryDataHandlerProtocol(hm_protocol=hm, agent_protocol=explicit)
         self.assertIs(p.agent_protocol, explicit)
+
+    def test_a_plugin_leaves_agent_messages_to_the_bus_by_default(self):
+        @dataclass
+        class _PluginWithoutTheMethod(BinaryDataHandlerProtocol):
+            pass
+
+        message = Message("speak:synth", {"utterance": "hi"})
+        for plugin in (BinaryDataHandlerProtocol(), _PluginWithoutTheMethod()):
+            self.assertIs(plugin.handle_agent_message(message, object()), False)
 
     def test_default_handlers_are_noops(self):
         p = BinaryDataHandlerProtocol()

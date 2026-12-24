@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Dict, Any, Iterator, List, Union, Optional, Callable
 
 from ovos_bus_client import MessageBusClient
+from ovos_bus_client.message import Message
 from ovos_utils.fakebus import FakeBus
 from ovos_utils.log import LOG
 
@@ -173,6 +174,20 @@ class BinaryDataHandlerProtocol(_SubProtocol):
         # NOTE: the most common scenario is having self.agent_protocol but not having self.hm_protocol yet
         if not self.agent_protocol and self.hm_protocol:
             self.agent_protocol = self.hm_protocol.agent_protocol
+
+    def handle_agent_message(self, message: Message,
+                             client: 'HiveMindClientConnection') -> bool:
+        """Take a message that ``client`` sent for the agent, or leave it.
+
+        ``hivemind-core`` offers each message here after its policies admit it
+        and after it sets the source and the session. True means that this
+        plugin answers the message, and core does not emit it on the agent bus.
+
+        Return at once and do the work on a thread of the plugin: core calls
+        this on the thread that serves every client. Do not change ``message``,
+        because core reads it after the call.
+        """
+        return False
 
     def handle_microphone_input(self, bin_data: bytes,
                                 sample_rate: int,

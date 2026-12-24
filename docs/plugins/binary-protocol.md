@@ -52,6 +52,38 @@ Source: `hivemind_plugin_manager/__init__.py:88`
 
 ---
 
+## Agent Messages
+
+```python
+def handle_agent_message(self, message: Message,
+                         client: 'HiveMindClientConnection') -> bool:
+```
+
+Source: `hivemind_plugin_manager/protocols.py`
+
+A client can also ask for audio work with an ordinary bus message, for example
+`speak:synth`. `hivemind-core` offers each message of a client to the binary plugin before it
+emits the message on the agent bus. The policies have already admitted the message, and core
+has already set the source and the session.
+
+- Return `True` to take the message. The plugin then answers the client, and the message does
+  not reach the agent bus. No other component handles the same request.
+- Return `False` to leave the message to the agent bus. This is the default.
+
+Three rules apply:
+
+- Return at once, and do the work on a thread of the plugin. Core calls this method on the
+  thread that serves every client.
+- Do not change `message`. Core reads it after the call.
+- Take only the messages that the plugin can answer. A message that is taken reaches nobody else.
+
+When the method raises an error, core logs it and emits the message on the agent bus.
+
+A `hivemind-core` that does not know this method emits every message on the agent bus. A plugin
+that must work there also subscribes to its messages on that bus.
+
+---
+
 ## Handler Methods
 
 All handlers have no-op defaults that emit a `LOG.warning`. Override the ones you need.
