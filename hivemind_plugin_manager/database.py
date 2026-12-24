@@ -364,10 +364,16 @@ class AbstractDB(abc.ABC):
 
         Raises:
             KeyInUseError: a row holds the access key.
+            ValueError: the access key is ``revoked``, the mark of a revoked
+                row.
             Exception: the database failed, and the client is not stored. The
                 default revokes a row that it can not save, so a revoked row
-                can remain.
+                can remain. If the revoke fails too, the new client can
+                remain, with an access key that works.
         """
+        if client.api_key == _REVOKED:
+            raise ValueError(f"'{_REVOKED}' is not an access key, "
+                             f"it marks a revoked client")
         with _FALLBACK_LOCK:
             if self.get_client_by_api_key(client.api_key) is not None:
                 raise KeyInUseError(f"client '{client.name}' was not added: "
@@ -388,6 +394,9 @@ class AbstractDB(abc.ABC):
         """Write ``new`` when the row still equals ``old``, and save it.
 
         ``last_seen`` is not compared, and the row keeps its own value.
+
+        The access key ``revoked`` marks a revoked row and is not a key, so
+        any number of rows can get it: it never raises ``KeyInUseError``.
 
         Args:
             old: The client as it was read. It must not be the object that

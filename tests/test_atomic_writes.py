@@ -225,3 +225,11 @@ def test_a_failed_commit_takes_the_write_back(db, answer):
     assert db.get_client_by_api_key("new") is None
     assert db.get_client_by_id(8).api_key == "revoked"
     assert db.insert_item(Client(0, "new")) == 9
+
+
+def test_the_mark_of_a_revoked_row_is_not_an_access_key(db):
+    rows = dict(db.rows)
+    with pytest.raises(ValueError, match="not an access key") as error:
+        db.insert_item(Client(0, "revoked"))
+    assert not isinstance(error.value, KeyInUseError)
+    assert db.rows == rows

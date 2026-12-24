@@ -69,6 +69,13 @@ transaction or under one lock. Then set `atomic_writes = True` on the class.
 Never use an id again, also not the id of a revoked client. `__iter__` must give each row,
 revoked ones included, because the default of `insert_item` takes the highest id from it.
 
+The access key `revoked` marks a revoked row. It is not a key, and many rows have it.
+`insert_item` refuses it with a `ValueError`. `replace_item_if_unchanged` accepts it for any
+number of rows and never raises `KeyInUseError` for it.
+
+When a commit fails and the default can not take the change back, the change can remain: a
+new client with an access key that works after an insert, or the new row after a replace.
+
 ### Dataclass fields
 
 ```python
