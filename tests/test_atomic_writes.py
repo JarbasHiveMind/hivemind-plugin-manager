@@ -148,6 +148,7 @@ def test_a_failed_write_raises(db):
     ("metadata", {"a": 1}), ("allowed_types", ["speak"]), ("api_key", "x"),
     ("password", "x"), ("is_admin", True), ("can_escalate", False)])
 def test_same_row_sees_each_field_but_last_seen(field, value):
-    row = Client(1, "key")
-    assert row.same_row(Client(1, "key", last_seen=3.0))
-    assert not row.same_row(Client(1, "key", **{field: value}))
+    row, other = Client(1, "key"), Client(1, "key", last_seen=3.0)
+    assert row.same_row(other)
+    other[field] = value
+    assert not row.same_row(other)
