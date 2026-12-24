@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.13.1a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.13.0a1...0.13.1a1)
+
+**Merged pull requests:**
+
+- fix: make hpm get and set match what hivemind-core reads [\#75](https://github.com/JarbasHiveMind/hivemind-plugin-manager/pull/75) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.13.0a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.13.0a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.12.0a1...0.13.0a1)
