@@ -204,9 +204,9 @@ class AbstractDB(abc.ABC):
 | `delete_item` | no | `(client) -> bool` - tombstone pattern | `database.py:323` |
 | `update_item` | no | `(client) -> bool` - calls `add_item` | `database.py:337` |
 | `replace_item` | no | `(old, new) -> bool` | `database.py:349` |
-| `insert_item` | no | `(client) -> int` - stores under a new id, raises `KeyInUseError` | `database.py:343` |
-| `replace_item_if_unchanged` | no | `(old, new) -> bool` - `False` when the row changed | `database.py:371` |
-| `touch_item` | no | `(client_id, api_key, last_seen) -> bool` - writes `last_seen` only | `database.py:399` |
+| `insert_item` | no | `(client) -> int` - stores under a new id, raises `KeyInUseError` | `database.py:346` |
+| `replace_item_if_unchanged` | no | `(old, new) -> bool` - `False` when the row changed, raises `KeyInUseError` | `database.py:387` |
+| `touch_item` | no | `(client_id, api_key, last_seen) -> bool` - writes `last_seen` only | `database.py:425` |
 | `sync` | no | `()` - no-op | `database.py:394` |
 | `migrate` | no | `(from_version: int) -> None` - schema migration hook (default no-op); backends override for their persisted on-disk shape | `database.py:405` |
 | `commit` | no | `() -> True` | `database.py:420` |

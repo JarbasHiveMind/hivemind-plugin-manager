@@ -52,18 +52,22 @@ without the loss of a change that the other process makes at the same time:
 | Method | Does | Returns |
 |---|---|---|
 | `insert_item(client)` | stores a new client under a new id; raises `KeyInUseError` when a row holds the access key | the id |
-| `replace_item_if_unchanged(old, new)` | writes `new` when the row still equals `old`; does not compare or write `last_seen` | `False` when the row changed or is gone |
-| `touch_item(client_id, api_key, last_seen)` | writes `last_seen` only | `False` when the row does not hold `api_key` |
+| `replace_item_if_unchanged(old, new)` | writes `new` when the row still equals `old`; does not compare or write `last_seen`; raises `KeyInUseError` when another row holds the new access key | `False` when the row changed or is gone |
+| `touch_item(client_id, api_key, last_seen)` | writes `last_seen` only | `False` when no row with this id and `api_key` was found |
 
 Each method saves the change before it returns, and raises when the database fails.
+A `False` from `touch_item` does not prove a revoke, because an older backend can hide a
+failed read. Read the row to be sure.
 
 `AbstractDB` has a default for each method. The defaults use `add_item`, `update_item` and
-`commit`, and they hold a lock in one process only. Override the three methods when two
+`commit`. They keep out only each other and the default `delete_item`, in one process. When
+a commit fails, they take the change back: a revoked row can remain after an insert. Override the three methods when two
 processes can open your database: do the read, the comparison and the write in one
 transaction or under one lock. Then set `atomic_writes = True` on the class.
 `Client.same_row(other)` compares two clients without `last_seen`.
 
-A new id must be higher than each id in the database, also the ids of revoked clients.
+Never use an id again, also not the id of a revoked client. `__iter__` must give each row,
+revoked ones included, because the default of `insert_item` takes the highest id from it.
 
 ### Dataclass fields
 

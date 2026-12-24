@@ -19,8 +19,11 @@ class KeyInUseError(ValueError):
     """Another client holds the access key."""
 
 
+# the access key of each revoked row, so it is not a key that a row can hold
+_REVOKED = "revoked"
+
 # for the backends that have no lock of their own, see AbstractDB.insert_item
-_FALLBACK_LOCK = threading.Lock()
+_FALLBACK_LOCK = threading.RLock()
 
 
 def cast2client(ret: ClientTypes) -> Optional[Union['Client', List['Client']]]:
@@ -344,20 +347,26 @@ class AbstractDB(abc.ABC):
         """Store a new client under a new id, and save it.
 
         The defaults of this method and of the two below use the older
-        methods. They hold a lock in this process only, so a backend that
-        two processes can open must override the three and set
-        ``atomic_writes``.
+        methods. They keep out only each other and the default
+        ``delete_item``, in this process. Another process, a direct
+        ``update_item`` and a backend with its own ``delete_item`` can still
+        write in between. A backend that two processes can open must override
+        the three and set ``atomic_writes``.
 
         Args:
             client: The client to be added. Its ``client_id`` is ignored.
 
         Returns:
-            The id: higher than each id in the database, so the id of a
-            revoked client is not used again.
+            The id. No row has it, and a backend with ``atomic_writes`` never
+            gives the id of a revoked client again. The default can do that
+            when the backend shows a revoked row neither in ``__iter__`` nor
+            in ``get_client_by_id``.
 
         Raises:
             KeyInUseError: a row holds the access key.
-            Exception: the database failed, and the client is not stored.
+            Exception: the database failed, and the client is not stored. The
+                default revokes a row that it can not save, so a revoked row
+                can remain.
         """
         with _FALLBACK_LOCK:
             if self.get_client_by_api_key(client.api_key) is not None:
@@ -365,7 +374,14 @@ class AbstractDB(abc.ABC):
                                     f"another client holds its access key")
             client = copy.deepcopy(client)
             client.client_id = max((c.client_id for c in self), default=0) + 1
-            self._write_or_raise(self.add_item, client)
+            while self.get_client_by_id(client.client_id) is not None:
+                client.client_id += 1  # a row that __iter__ left out
+
+            def undo() -> None:
+                if self.get_client_by_id(client.client_id) is not None:
+                    self.delete_item(client)
+
+            self._write_or_raise(self.add_item, client, undo)
             return client.client_id
 
     def replace_item_if_unchanged(self, old: Client, new: Client) -> bool:
@@ -383,7 +399,11 @@ class AbstractDB(abc.ABC):
 
         Raises:
             ValueError: the two have different ids.
-            Exception: the database failed, and nothing is written.
+            KeyInUseError: ``new`` has a new access key, and another row
+                holds it.
+            Exception: the database failed, and nothing is written. The
+                default writes the old row again when it can not save the new
+                one. If that fails too, the new row can remain.
         """
         if old.client_id != new.client_id:
             raise ValueError("old and new must have the same client_id")
@@ -391,33 +411,59 @@ class AbstractDB(abc.ABC):
             row = self.get_client_by_id(old.client_id)
             if row is None or not row.same_row(old):
                 return False
+            if new.api_key not in (row.api_key, _REVOKED) and \
+                    self.get_client_by_api_key(new.api_key) is not None:
+                raise KeyInUseError(f"client {new.client_id} was not changed: "
+                                    f"another client holds its new access key")
+            row = copy.deepcopy(row)
             new = copy.deepcopy(new)
             new.last_seen = row.last_seen
-            self._write_or_raise(self.update_item, new)
+            self._write_or_raise(self.update_item, new,
+                                 lambda: self.update_item(row))
             return True
 
     def touch_item(self, client_id: int, api_key: str, last_seen: float) -> bool:
         """Write ``last_seen`` and no other field, and save it.
 
         Returns:
-            False when the row is gone or does not hold ``api_key``: the
-            client was revoked. Nothing is written then.
+            False when no row with this id and ``api_key`` was found. Nothing
+            is written then. Do not take it as a revoke: a backend that hides
+            a failed read gives the same answer, so read the row to be sure.
 
         Raises:
-            Exception: the database failed, and nothing is written.
+            Exception: the database failed, as for
+                :meth:`replace_item_if_unchanged`.
         """
         with _FALLBACK_LOCK:
             row = self.get_client_by_id(client_id)
             if row is None or row.api_key != api_key:
                 return False
-            row.last_seen = last_seen
-            self._write_or_raise(self.update_item, row)
+            row = copy.deepcopy(row)
+            new = copy.deepcopy(row)
+            new.last_seen = last_seen
+            self._write_or_raise(self.update_item, new,
+                                 lambda: self.update_item(row))
             return True
 
-    def _write_or_raise(self, write: Callable[[Client], bool], client: Client) -> None:
-        if not (write(client) and self.commit()):
-            raise RuntimeError(f"{type(self).__name__} did not save client "
-                               f"{client.client_id}")
+    def _write_or_raise(self, write: Callable[[Client], bool], client: Client,
+                        undo: Callable[[], Any]) -> None:
+        """Write and commit. When only the commit fails, ``undo`` takes back
+        the write, which a later commit would save."""
+        error = RuntimeError(f"{type(self).__name__} did not save client "
+                             f"{client.client_id}")
+        if not write(client):
+            raise error
+        try:
+            if self.commit():
+                return
+        except Exception as e:
+            error.__cause__ = e
+        try:
+            undo()
+            self.commit()
+        except Exception as e:
+            error.__context__ = e
+        raise error
 
     @abc.abstractmethod
     def add_item(self, client: Client) -> bool:
@@ -442,8 +488,9 @@ class AbstractDB(abc.ABC):
             True if the deletion was successful, False otherwise.
         """
         # leave the deleted entry in db, do not allow reuse of client_id !
-        client = Client(client_id=client.client_id, api_key="revoked")
-        return self.update_item(client)
+        client = Client(client_id=client.client_id, api_key=_REVOKED)
+        with _FALLBACK_LOCK:
+            return self.update_item(client)
 
     def update_item(self, client: Client) -> bool:
         """
@@ -496,7 +543,7 @@ class AbstractDB(abc.ABC):
     @abc.abstractmethod
     def __iter__(self) -> Iterable['Client']:
         """
-        Iterate over all clients in the database.
+        Iterate over all clients in the database, revoked ones included.
 
         Returns:
             An iterator over the clients in the database.
@@ -639,7 +686,7 @@ class AbstractRemoteDB(AbstractDB):
     @abc.abstractmethod
     def __iter__(self) -> Iterable['Client']:
         """
-        Iterate over all clients in the database.
+        Iterate over all clients in the database, revoked ones included.
 
         Returns:
             An iterator over the clients in the database.

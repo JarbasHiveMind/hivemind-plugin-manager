@@ -13,6 +13,7 @@ class OldBackend(AbstractDB):
 
     def __init__(self):
         self.rows, self.saves, self.fails = {}, 0, False
+        self.hidden, self.commits = (), []
 
     def add_item(self, client):
         if self.fails:
@@ -21,17 +22,22 @@ class OldBackend(AbstractDB):
         return True
 
     def search_by_value(self, key, val):
-        return [c for c in self if getattr(c, key) == val]
+        rows = map(Client.deserialize, self.rows.values())
+        return [c for c in rows if getattr(c, key) == val]
 
     def __len__(self):
         return len(self.rows)
 
     def __iter__(self):
-        return iter([Client.deserialize(row) for row in self.rows.values()])
+        return iter([Client.deserialize(row) for i, row in self.rows.items()
+                     if i not in self.hidden])
 
     def commit(self):
         self.saves += 1
-        return True
+        answer = self.commits.pop(0) if self.commits else True
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 @pytest.fixture
@@ -152,3 +158,70 @@ def test_same_row_sees_each_field_but_last_seen(field, value):
     assert row.same_row(other)
     other[field] = value
     assert not row.same_row(other)
+
+
+def test_a_row_that_the_iterator_leaves_out_is_not_overwritten(db):
+    db.add_item(Client(8, "revoked"))
+    db.hidden = (7, 8)
+    db.add_item(Client(3, "key-3"))
+    db.add_item(Client(4, "key-4"))
+    db.hidden = (3, 4, 7, 8)
+    assert db.insert_item(Client(0, "new")) == 5
+    assert db.insert_item(Client(0, "newer")) == 6
+    assert db.insert_item(Client(0, "newest")) == 9
+    assert db.get_client_by_id(3).api_key == "key-3"
+    assert db.get_client_by_id(7).api_key == "key-7"
+
+
+@pytest.mark.parametrize("write", [
+    lambda db, old, new: db.replace_item_if_unchanged(old, new),
+    lambda db, old, new: db.touch_item(2, "key-2", 9.0)])
+def test_a_revoke_of_another_thread_is_not_undone(db, write):
+    old, new = _change(db, name="new")
+    revoke = threading.Thread(target=db.delete_item, args=(old,))
+    update = db.update_item
+
+    def revoke_then_update(client):
+        if threading.current_thread() is not revoke:
+            revoke.start()
+            revoke.join(0.2)
+        return update(client)
+
+    db.update_item = revoke_then_update
+    write(db, old, new)
+    revoke.join(10)
+    assert db.get_client_by_id(2).api_key == "revoked"
+
+
+def test_a_replace_can_not_take_the_key_of_another_row(db):
+    old, new = _change(db, api_key="key-1")
+    rows = dict(db.rows)
+    with pytest.raises(KeyInUseError):
+        db.replace_item_if_unchanged(old, new)
+    assert db.rows == rows
+    assert db.replace_item_if_unchanged(*_change(db, api_key="free"))
+
+
+def test_a_second_row_can_be_revoked_with_a_replace(db):
+    for client_id in (1, 2):
+        assert db.replace_item_if_unchanged(*_change(db, client_id, api_key="revoked"))
+
+
+@pytest.mark.parametrize("answer", [False, OSError("disk full")])
+def test_a_failed_commit_takes_the_write_back(db, answer):
+    old, new = _change(db, name="new")
+    rows = dict(db.rows)
+
+    for write in (lambda: db.replace_item_if_unchanged(old, new),
+                  lambda: db.touch_item(2, "key-2", 9.0)):
+        db.commits = [answer]
+        with pytest.raises(RuntimeError, match="did not save"):
+            write()
+        assert db.rows == rows
+
+    db.commits = [answer]
+    with pytest.raises(RuntimeError, match="did not save"):
+        db.insert_item(Client(0, "new"))
+    assert db.get_client_by_api_key("new") is None
+    assert db.get_client_by_id(8).api_key == "revoked"
+    assert db.insert_item(Client(0, "new")) == 9
