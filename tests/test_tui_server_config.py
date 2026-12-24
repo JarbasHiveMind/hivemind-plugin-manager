@@ -109,8 +109,11 @@ class TestGetAndSet(unittest.TestCase):
         with open(self.path) as f:
             return json.load(f)
 
-    def _run(self, *args):
-        with mock.patch.object(tui, "list_plugins", return_value=["p"]):
+    def _run(self, *args, transports=("hivemind-websocket-plugin",
+                                      "hivemind-http-plugin")):
+        with mock.patch.object(tui, "list_plugins", return_value=["p"]), \
+                mock.patch.object(tui, "find_plugins",
+                                  return_value=dict.fromkeys(transports)):
             result = CliRunner().invoke(tui.cli, list(args))
         self.assertEqual(result.exit_code, 0, (result.output, result.exception))
         return result.output.split()
@@ -138,10 +141,39 @@ class TestGetAndSet(unittest.TestCase):
         self._run("set", "network", "p")
         self.assertEqual(self._saved(), {"network_protocol": {"p": {"port": 1}}})
 
-    def test_set_network_without_a_file_keeps_the_default_transport(self):
+    def test_the_default_transports_are_those_of_hivemind_core(self):
+        both = ["hivemind-websocket-plugin", "hivemind-http-plugin"]
+        for installed, expected in ((both, both), (both[:1], both[:1]),
+                                    ([], both)):
+            with self.subTest(installed=installed):
+                self.assertEqual(
+                    self._run("get", "network", transports=installed), expected)
+
+    def test_set_network_without_a_file_keeps_the_default_transports(self):
         self._run("set", "network", "p")
-        self.assertEqual(sorted(self._saved()["network_protocol"]),
-                         ["hivemind-websocket-plugin", "p"])
+        saved = self._saved()["network_protocol"]
+        self.assertEqual(list(saved), ["hivemind-websocket-plugin",
+                                       "hivemind-http-plugin", "p"])
+        self.assertEqual(saved["hivemind-http-plugin"]["port"], 5679)
+
+    def test_get_prints_the_default_for_a_block_without_module(self):
+        self._write({"agent_protocol": {"hivemind-ovos-agent-plugin": {}}})
+        self.assertEqual(self._run("get", "agent"),
+                         ["hivemind-ovos-agent-plugin"])
+
+    def test_a_block_that_is_no_object_is_a_one_line_error(self):
+        for value in (None, "text"):
+            for args in (("set", "agent", "p"), ("get", "agent")):
+                with self.subTest(value=value, args=args):
+                    self._write({"agent_protocol": value})
+                    with mock.patch.object(tui, "list_plugins",
+                                           return_value=["p"]):
+                        result = CliRunner().invoke(tui.cli, list(args))
+                    self.assertEqual(result.exit_code, 1, result.exception)
+                    self.assertEqual(
+                        result.output,
+                        "Error: 'agent_protocol' in server.json is not a JSON object\n")
+                    self.assertEqual(self._saved(), {"agent_protocol": value})
 
     def test_set_writes_only_what_it_changes(self):
         self._write({"admin_pass": "secret"})

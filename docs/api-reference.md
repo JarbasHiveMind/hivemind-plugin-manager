@@ -323,17 +323,17 @@ list with signatures.
 
 CLI entry point registered as the `hpm` console script (`pyproject.toml`, `[project.scripts]`).
 
-| Command | Usage | Source |
-|---|---|---|
-| `hpm list <type>` | print installed plugins as JSON | `tui.py:84` |
-| `hpm set <type> <name>` | write chosen plugin to `server.json` | `tui.py:97` |
-| `hpm get <type>` | show currently configured plugin | `tui.py:117` |
-| `hpm show-config` | dump full `server.json` | `tui.py:132` |
+| Command | Usage |
+|---|---|
+| `hpm list <type>` | print installed plugins as JSON |
+| `hpm set <type> <name>` | write chosen plugin to `server.json` |
+| `hpm get <type>` | show currently configured plugin |
+| `hpm show-config` | show `server.json` with the defaults filled in |
 
 `<type>` accepts: `network`, `agent`, `binary`, `database`.
 
 Config file: `~/.config/hivemind-core/server.json` (XDG).
-`get_server_config()` - `tui.py:54` - creates the file with defaults on first run.
+`get_server_config()` fills in the defaults of `hivemind-core` and writes no file. Only `hpm set` writes it.
 
 ---
 [← Concepts](concepts.md) · [Home](README.md) · [Advanced →](advanced.md)

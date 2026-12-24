@@ -23,6 +23,13 @@ _DEFAULT = {
                              "ssl": False,
                              "cert_dir": f"{xdg_data_home()}/hivemind",
                              "cert_name": "hivemind"
+                         },
+                         "hivemind-http-plugin": {
+                             "host": "0.0.0.0",
+                             "port": 5679,
+                             "ssl": False,
+                             "cert_dir": f"{xdg_data_home()}/hivemind",
+                             "cert_name": "hivemind"
                          }},
 }
 
@@ -63,6 +70,19 @@ def _default_database() -> dict:
             module: {"name": "clients", "subfolder": "hivemind-core"}}
 
 
+def _default_network_protocol() -> dict:
+    """The transports that hivemind-core starts when server.json names none.
+
+    This is the rule of ``_DEFAULT`` and ``_first_run_defaults`` in
+    hivemind_core/config.py: WebSocket and HTTP, without the one that is not
+    installed, or both when neither is.
+    """
+    defaults = copy.deepcopy(_DEFAULT["network_protocol"])
+    installed = find_plugins(HiveMindPluginTypes.NETWORK_PROTOCOL)
+    return {name: conf for name, conf in defaults.items()
+            if name in installed} or defaults
+
+
 def load_server_config() -> JsonStorageXDG:
     """The saved ~/.config/hivemind-core/server.json, without defaults."""
     path = os.path.join(xdg_config_home(), "hivemind-core", "server.json")
@@ -89,7 +109,24 @@ def load_server_config() -> JsonStorageXDG:
 def get_server_config() -> dict:
     """The saved configuration with the defaults filled in. Writes nothing."""
     defaults = copy.deepcopy({**_DEFAULT, "database": _default_database()})
-    return {**defaults, **load_server_config()}
+    saved = load_server_config()
+    config = {**defaults, **saved}
+    if not isinstance(saved.get("network_protocol"), dict):
+        config["network_protocol"] = _default_network_protocol()
+    # as in hivemind-core, a block that names one plugin keeps the defaults
+    # for what it leaves out
+    for key, default in defaults.items():
+        if "module" in default and isinstance(config[key], dict):
+            config[key] = {**default, **config[key]}
+    return config
+
+
+def _block(config: dict, key: str) -> dict:
+    """The block of ``key``, or an empty one when there is none."""
+    block = config.get(key, {})
+    if not isinstance(block, dict):
+        raise ServerConfigError(f"'{key}' in server.json is not a JSON object")
+    return block
 
 
 def list_plugins(plugin_type: str) -> List[str]:
@@ -136,12 +173,12 @@ def set_plugin(plugin_type, plugin_name):
     if plugin_type == HiveMindPluginTypes.NETWORK_PROTOCOL:
         block = config.get(key)
         if not isinstance(block, dict):
-            block = copy.deepcopy(_DEFAULT[key])
+            block = _default_network_protocol()
         block.pop("module", None)  # not a transport
         block.setdefault(plugin_name, {})
         config[key] = block
     else:
-        config.setdefault(key, {})["module"] = plugin_name
+        config[key] = {**_block(config, key), "module": plugin_name}
     config.store()
     click.echo(f"Set {plugin_type} to {plugin_name}.")
 
@@ -156,7 +193,7 @@ def get_plugin(plugin_type):
     plugin_type = cast_to_enum(plugin_type)
     config = get_server_config()
     key = mapping[plugin_type]
-    block = config.get(key) or {}
+    block = _block(config, key)
     if plugin_type == HiveMindPluginTypes.NETWORK_PROTOCOL:
         names = [name for name in block if name != "module"]
     else:
