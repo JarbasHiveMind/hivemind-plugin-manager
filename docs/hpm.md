@@ -51,7 +51,7 @@ When the file is not valid JSON, or is not a JSON object, the commands that read
 
 ## Defaults
 
-`get` and `show-config` fill in these defaults for blocks that the file does not have. `show-config` does not show the other defaults of hivemind-core, such as the policy chain.
+`get` and `show-config` fill in these defaults for blocks that the file does not have. In an `agent_protocol`, `binary_protocol` or `database` block, they also fill in the keys that the block leaves out. A `network_protocol` block stays as it is in the file. `show-config` does not show the other defaults of hivemind-core, such as the policy chain.
 
 | Block | Default |
 |---|---|

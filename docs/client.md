@@ -22,12 +22,14 @@ see: plugins/database.md
 | `last_seen` | `-1` | the time of the last contact |
 | `allowed_types` | `[]` | the bus message types that the client can send |
 | `password` | `None` | the secret of the client |
-| `can_broadcast` | `True` | permission for `BROADCAST` |
-| `can_escalate` | `True` | permission for `ESCALATE` |
-| `can_propagate` | `True` | permission for `PROPAGATE` |
+| `can_broadcast` | `True` | permission for `BROADCAST`. The client also needs `is_admin` |
+| `can_escalate` | `True` | permission for `ESCALATE` and `QUERY` |
+| `can_propagate` | `True` | permission for `PROPAGATE` and `CASCADE` |
 | `metadata` | `{}` | data of plugins |
 
 The constructor raises `ValueError` when `client_id` is not an `int` or `is_admin` is not a `bool`. It replaces a `metadata` value that is not a dictionary with `{}`.
+
+hivemind-core 5.4.22a1 enforces the three `can_` permissions. It closes the connection of a client that sends a `BROADCAST`, `ESCALATE`, `QUERY`, `PROPAGATE` or `CASCADE` message without permission.
 
 An empty `allowed_types` denies each message. hivemind-core enforces the list. Add a type with `hivemind-core allow-msg <type> <client id>`.
 
@@ -45,9 +47,11 @@ assert copy == client
 
 `serialize()` returns JSON with sorted keys. The JSON holds the password, so protect it. `repr(client)` returns the same text.
 
-`Client.deserialize` takes JSON text or a dictionary, and does not change the dictionary that you give. It handles records from other shapes:
+`Client.deserialize` takes JSON text or a dictionary. It does not remove keys from the dictionary that you give. That dictionary can have a `metadata` dictionary and a top-level blacklist. In that case, `deserialize` also adds the blacklist to your `metadata`. Pass a deep copy if you use the dictionary again.
 
-- A top-level `skill_blacklist` or `intent_blacklist` moves into `metadata`, with a `DeprecationWarning`.
+`deserialize` handles records from other shapes:
+
+- A non-empty top-level `skill_blacklist` or `intent_blacklist` moves into `metadata`, with a `DeprecationWarning`. A key that is already in `metadata` keeps its value.
 - A top-level `message_blacklist` is dropped.
 - Each other unknown key moves into `metadata`. A key that is already in `metadata` keeps its value.
 

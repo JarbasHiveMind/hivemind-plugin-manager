@@ -20,7 +20,7 @@ The base classes, factories and entry-point discovery for the plugins of hivemin
 uv venv
 uv pip install --python .venv/bin/python --prerelease=allow -e ".[test]"
 .venv/bin/pytest tests -v
-ruff check .
+uvx ruff check .
 python3 docs/check_examples.py
 ```
 
@@ -34,7 +34,7 @@ python3 docs/check_examples.py
 - `plugin_id` is keyword-only. The positional order of `AgentProtocol` ends with `bus`, and that of `BinaryDataHandlerProtocol` ends with `agent_protocol` (`tests/test_factories.py`).
 - Concrete mutations are not part of this package (`tests/test_policy.py`).
 - An empty `allowed_types` stays empty (`tests/test_database.py`).
-- `Client.deserialize` does not change its input (`tests/test_client_deserialize.py`).
+- `Client.deserialize` does not change its input when it moves unknown keys into `metadata` (`tests/test_client_deserialize.py`).
 - `NetworkProtocol.stop` is not abstract and does nothing by default, and `handle_agent_message` returns `False` (`tests/test_protocols.py`).
 - `hpm get` and `hpm show-config` write nothing, `hpm set` writes only what it changes, and a file that does not parse stays as it is (`tests/test_tui_server_config.py`).
 - The id of a revoked client is not used again, and a failed write raises (`tests/test_atomic_writes.py`).
