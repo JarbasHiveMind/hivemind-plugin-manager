@@ -37,7 +37,11 @@ class EchoAgent(AgentProtocol):
 1. Yield each answer chunk, which is the text of one spoken reply.
 2. Yield `None` once to end the answer.
 
-When the first value is `None`, the agent has no answer, and the server escalates the query.
+When the first value is `None`, the agent has no answer. What hivemind-core 5.4.22a1 does next depends on the request type:
+
+- For a `QUERY`, a server with an upstream server sends the query to it.
+- For a `QUERY`, a server without an upstream server sends the client a `hive.query.timeout` message with the error `no_answer`. The upstream connection is off by default.
+- For a `CASCADE`, the server sends no answer of its own.
 
 ## Two request paths
 
