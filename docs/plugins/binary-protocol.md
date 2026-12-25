@@ -1,232 +1,63 @@
-# Binary Protocol Plugin Guide
+# Binary protocol plugins
+<!-- agent-hint
+covers: the BinaryDataHandlerProtocol handlers and handle_agent_message
+source: hivemind_plugin_manager/protocols.py
+generated: no
+verify: python3 docs/check_examples.py
+see: base.md
+-->
 
-A binary data handler protocol plugin processes raw binary `HiveMessage` payloads — audio
-streams, STT requests, camera images, TTS audio, and arbitrary file transfers.
+A binary protocol plugin handles the binary data that clients send, such as audio, images and files. Subclass `BinaryDataHandlerProtocol` and register the class in the group `hivemind.binary.protocol`. No method is abstract, so replace only the handlers that you need.
 
-The base class provides **no-op implementations** of every handler so that a subclass only
-needs to override the handlers it actually cares about.
-
----
-
-## Base Class
-
-```python
-@dataclass
-class BinaryDataHandlerProtocol(_SubProtocol):
-    """protocol to handle Binary data HiveMessage objects"""
-    config: Dict[str, Any] = dataclasses.field(default_factory=dict)
-    hm_protocol: Optional['HiveMindListenerProtocol'] = None
-    agent_protocol: Optional['AgentProtocol'] = None
-    callbacks: ClientCallbacks = dataclasses.field(default_factory=ClientCallbacks)
-```
-
-Source: `hivemind_plugin_manager/protocols.py:88`
-
----
-
-## `__post_init__` Behaviour
+## Example
 
 ```python
-def __post_init__(self):
-    if not self.agent_protocol and self.hm_protocol:
-        self.agent_protocol = self.hm_protocol.agent_protocol
-```
-
-Source: `hivemind_plugin_manager/protocols.py:96`
-
-If `agent_protocol` is not provided explicitly but `hm_protocol` is available, the binary
-protocol inherits the agent protocol from it. An explicit `agent_protocol` kwarg always
-wins.
-
----
-
-## Constructor Signature
-
-`BinaryDataHandlerProtocolFactory.create` passes:
-
-```python
-plugin(config=config, hm_protocol=hm_protocol, agent_protocol=agent_protocol)
-```
-
-Source: `hivemind_plugin_manager/__init__.py:88`
-
----
-
-## Agent Messages
-
-```python
-def handle_agent_message(self, message: Message,
-                         client: 'HiveMindClientConnection') -> bool:
-```
-
-Source: `hivemind_plugin_manager/protocols.py`
-
-A client can also ask for audio work with an ordinary bus message, for example
-`speak:synth`. `hivemind-core` offers each message of a client to the binary plugin before it
-emits the message on the agent bus. The policies have already admitted the message, and core
-has already set the source and the session.
-
-- Return `True` to take the message. The plugin then answers the client, and the message does
-  not reach the agent bus. No other component handles the same request.
-- Return `False` to leave the message to the agent bus. This is the default.
-
-Three rules apply:
-
-- Return at once, and do the work on a thread of the plugin. Core calls this method on the
-  thread that serves every client.
-- Do not change `message`. Core reads it after the call.
-- Take only the messages that the plugin can answer. A message that is taken reaches nobody else.
-
-When the method raises an error, core logs it and emits the message on the agent bus.
-
-A `hivemind-core` that does not know this method emits every message on the agent bus. A plugin
-that must work there also subscribes to its messages on that bus.
-
----
-
-## Handler Methods
-
-All handlers have no-op defaults that emit a `LOG.warning`. Override the ones you need.
-
-### `handle_microphone_input`
-
-```python
-def handle_microphone_input(self, bin_data: bytes,
-                            sample_rate: int,
-                            sample_width: int,
-                            client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:101`
-
-Raw microphone audio from a satellite device. Typical action: forward to an STT engine.
-
-### `handle_stt_transcribe_request`
-
-```python
-def handle_stt_transcribe_request(self, bin_data: bytes,
-                                  sample_rate: int,
-                                  sample_width: int,
-                                  lang: str,
-                                  client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:107`
-
-Client requests transcription of audio and wants the text back.
-
-### `handle_stt_handle_request`
-
-```python
-def handle_stt_handle_request(self, bin_data: bytes,
-                              sample_rate: int,
-                              sample_width: int,
-                              lang: str,
-                              client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:114`
-
-Client requests transcription **and** intent handling of audio.
-
-### `handle_numpy_image`
-
-```python
-def handle_numpy_image(self, bin_data: bytes,
-                       camera_id: str,
-                       client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:121`
-
-Raw image bytes from a camera peripheral.
-
-### `handle_receive_tts`
-
-```python
-def handle_receive_tts(self, bin_data: bytes,
-                       utterance: str,
-                       lang: str,
-                       file_name: str,
-                       client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:127`
-
-TTS audio synthesised by the node, delivered to the plugin for forwarding or playback.
-
-### `handle_receive_file`
-
-```python
-def handle_receive_file(self, bin_data: bytes,
-                        file_name: str,
-                        client: 'HiveMindClientConnection'):
-```
-
-Source: `hivemind_plugin_manager/protocols.py:133`
-
-Arbitrary file received from a client.
-
----
-
-## Minimal Implementation
-
-```python
-# my_package/binary.py
-import io
-import wave
-from dataclasses import dataclass
 from hivemind_plugin_manager.protocols import BinaryDataHandlerProtocol
 
 
-@dataclass
-class WavFileBinaryProtocol(BinaryDataHandlerProtocol):
-    """Saves every microphone input chunk to a .wav file."""
-
+class CountingHandler(BinaryDataHandlerProtocol):
     def handle_microphone_input(self, bin_data, sample_rate, sample_width, client):
-        path = f"/tmp/hm_audio_{client.client_id}.wav"
-        with wave.open(path, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(sample_width)
-            wf.setframerate(sample_rate)
-            wf.writeframes(bin_data)
+        samples = len(bin_data) // sample_width
+        print(client.peer, samples / sample_rate, "seconds of audio")
 ```
+
+```toml
+# pyproject.toml
+[project.entry-points."hivemind.binary.protocol"]
+"my-counting-handler" = "my_package.binary:CountingHandler"
+```
+
+## Handlers
+
+The default of each handler writes a warning and ignores the data. The last column shows which binary type makes hivemind-core 5.4.22a1 call the handler.
+
+<!-- table: binary-handlers -->
+| Method | Arguments | Binary type |
+|---|---|---|
+| `handle_microphone_input` | `bin_data, sample_rate, sample_width, client` | `RAW_AUDIO` |
+| `handle_stt_transcribe_request` | `bin_data, sample_rate, sample_width, lang, client` | `STT_AUDIO_TRANSCRIBE` |
+| `handle_stt_handle_request` | `bin_data, sample_rate, sample_width, lang, client` | `STT_AUDIO_HANDLE` |
+| `handle_numpy_image` | `bin_data, camera_id, client` | `NUMPY_IMAGE` |
+| `handle_receive_tts` | `bin_data, utterance, lang, file_name, client` | `TTS_AUDIO` |
+| `handle_receive_file` | `bin_data, file_name, client` | `FILE` |
+
+hivemind-core 5.4.22a1 asks the [policy chain](policy.md) first. It calls a handler directly on the thread that handles the frame, so put slow work on another thread.
+
+## Agent messages
+
+A client can ask for binary work with a bus message. `handle_agent_message(message, client)` lets the plugin take such a message.
+
+- Return `True` to take the message. The plugin then answers the client, and the message does not go to the agent bus.
+- Return `False` to leave it on the bus. This is the default.
+- Return at once and do the work on your own thread. The server calls this method on the thread that serves all clients.
+- Do not change `message`.
+
+The method is in hivemind-plugin-manager 0.12.0a1 and later. hivemind-core 5.4.22a1 calls it after the policies admit the message, and gives it a copy. If the method raises, the message goes to the agent bus. Only the value `True` takes the message, so do not declare the method `async`.
+
+## The agent
+
+The field `agent_protocol` gives the plugin the agent. When you pass no agent and `hm_protocol` is set, the constructor takes `hm_protocol.agent_protocol`.
 
 ---
 
-## Entry-Point Registration
-
-```python
-entry_points={
-    "hivemind.binary.protocol": [
-        "my-wav-binary-plugin = my_package.binary:WavFileBinaryProtocol"
-    ]
-}
-```
-
-Group name must be exactly `"hivemind.binary.protocol"` —
-`HiveMindPluginTypes.BINARY_PROTOCOL`. Source: `hivemind_plugin_manager/__init__.py:14`
-
----
-
-## Factory Usage
-
-```python
-from hivemind_plugin_manager import BinaryDataHandlerProtocolFactory
-
-handler = BinaryDataHandlerProtocolFactory.create(
-    "my-wav-binary-plugin",
-    config={},
-    agent_protocol=my_agent,
-)
-```
-
-`BinaryDataHandlerProtocolFactory.create` — `hivemind_plugin_manager/__init__.py:83`
-
----
-
-## Known Implementations
-
-| Package | Entry-point name |
-|---|---|
-| `hivemind-audio-binary-protocol` | `hivemind-audio-binary-protocol-plugin` |
+[← Network protocol plugins](network-protocol.md) · [Home](../index.md) · [Next: Database plugins →](database.md)
