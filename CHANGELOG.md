@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1a2](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.13.1a2) (2026-12-25)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.13.1a1...0.13.1a2)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#82](https://github.com/JarbasHiveMind/hivemind-plugin-manager/pull/82) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.13.1a1](https://github.com/JarbasHiveMind/hivemind-plugin-manager/tree/0.13.1a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-plugin-manager/compare/0.13.0a1...0.13.1a1)
