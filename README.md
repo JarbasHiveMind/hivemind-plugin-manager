@@ -1,133 +1,66 @@
 # HiveMind Plugin Manager
+<!-- agent-hint
+covers: what the library does, how to install it, a first plugin listing and the page table
+source: hivemind_plugin_manager/__init__.py, pyproject.toml
+generated: no
+verify: python3 docs/check_examples.py
+see: docs/index.md
+-->
 
-> **Full documentation:** [docs/README.md](docs/README.md)
-> | [Getting Started](docs/getting-started.md)
-> | [Concepts](docs/concepts.md)
-> | [API Reference](docs/api-reference.md)
-> | [Contributing](docs/contributing.md)
+HiveMind Plugin Manager is the Python library for the plugins of [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core), the HiveMind server. It defines a base class for each plugin type, finds the installed plugins through entry points, and creates them. It also has the `hpm` command, which reads and changes the plugin selection of the server.
 
-The **HiveMind Plugin Manager (HPM)** discovers, manages, and loads plugins for the HiveMind ecosystem. It defines plugin types for databases, network protocols, agent protocols, binary data handlers, and admission policies. HPM loads these plugins at runtime, so HiveMind agents can swap a backend without changing core code.
-
-## Features
-
-- **Plugin discovery**: find and load plugins of different types, including:
-  - **Database plugins**: JSON, SQLite, and Redis.
-  - **Agent protocol plugins**: OVOS and Persona, for communication between HiveMind agents.
-  - **Network protocol plugins**: WebSockets, for distributed communication.
-  - **Binary data handler plugins**: binary data communication, like audio data over HiveMind.
-
-- **Plugin loading**: load a specific plugin by name, type, or from an available entry point.
-
-- **Factories for plugin instantiation**: each plugin type (database, agent protocol, network protocol, binary protocol) has a factory that creates instances from a user configuration.
-
-
-## Installation
+## Install
 
 ```bash
-pip install hivemind-plugin-manager
+uv pip install --prerelease=allow hivemind-plugin-manager
 ```
 
-## Usage
+The command must allow prereleases, because the stable release 0.5.0 on PyPI has no policy plugin type. hivemind-core installs this package as a dependency.
 
-The examples below show how to discover and load plugins, and how to create instances with the provided factories.
-
-### Discovering plugins
-
-Use the `find_plugins` function to discover all available plugins for a specific type:
+## Quickstart
 
 ```python
-from hivemind_plugin_manager import find_plugins, HiveMindPluginTypes
+from hivemind_plugin_manager import HiveMindPluginTypes, find_plugins
 
-# Find all database plugins
-database_plugins = find_plugins(HiveMindPluginTypes.DATABASE)
-print(database_plugins)
-
-# Find all agent protocol plugins
-agent_protocol_plugins = find_plugins(HiveMindPluginTypes.AGENT_PROTOCOL)
-print(agent_protocol_plugins)
+for plugin_type in HiveMindPluginTypes:
+    print(plugin_type.value, sorted(find_plugins(plugin_type)))
 ```
 
-### Creating plugin instances
+The script prints one line for each plugin type, with the names of the installed plugins.
 
-Each plugin type has a factory class that creates plugin instances with the required configuration.
+## Plugin types
 
-#### Database Plugin Factory
+<!-- table: plugin-types -->
+| Type | Entry-point group | Factory | Base class |
+|---|---|---|---|
+| `DATABASE` | `hivemind.database` | `DatabaseFactory` | `AbstractDB` |
+| `NETWORK_PROTOCOL` | `hivemind.network.protocol` | `NetworkProtocolFactory` | `NetworkProtocol` |
+| `AGENT_PROTOCOL` | `hivemind.agent.protocol` | `AgentProtocolFactory` | `AgentProtocol` |
+| `BINARY_PROTOCOL` | `hivemind.binary.protocol` | `BinaryDataHandlerProtocolFactory` | `BinaryDataHandlerProtocol` |
+| `POLICY` | `hivemind.policy` | `PolicyPluginFactory` | `PolicyPlugin` |
 
-```python
-from hivemind_plugin_manager import DatabaseFactory
+## Documentation
 
-# Create an instance of a database plugin
-db_instance = DatabaseFactory.create("hivemind-redis-db-plugin", password="Password1!", host="192.168.1.11", port=6789)
-```
+| Page | What you get there |
+|---|---|
+| [Load plugins](docs/load-plugins.md) | `find_plugins`, the factories and the entry-point registration |
+| [Shared members](docs/plugins/base.md) | what each plugin receives, and how hivemind-core builds it |
+| [Agent protocol plugins](docs/plugins/agent-protocol.md) | the contract for the part that answers |
+| [Network protocol plugins](docs/plugins/network-protocol.md) | the contract for a transport |
+| [Binary protocol plugins](docs/plugins/binary-protocol.md) | the handlers for audio, images and files |
+| [Database plugins](docs/plugins/database.md) | the contract for a client store |
+| [Client record](docs/client.md) | the fields of a client and how it is serialized |
+| [Policy plugins](docs/plugins/policy.md) | allow, deny or change a message before the agent gets it |
+| [The `hpm` command](docs/hpm.md) | list, set and show the plugin selection |
+| [Writing Plugins (HiveMind community docs)](https://jarbashivemind.github.io/HiveMind-community-docs/developers/writing-plugins/) | a walkthrough for each plugin type inside hivemind-core |
 
-#### Agent Protocol Factory
+## Related repositories
 
-```python
-from hivemind_plugin_manager import AgentProtocolFactory
-
-# Create an agent protocol instance
-agent_protocol_instance = AgentProtocolFactory.create("hivemind-ovos-agent-plugin")
-```
-
-#### Network Protocol Factory
-
-```python
-from hivemind_plugin_manager import NetworkProtocolFactory
-
-# Create a network protocol instance
-network_protocol_instance = NetworkProtocolFactory.create("hivemind-websocket-plugin")
-```
-
-#### Binary Data Handler Protocol Factory
-
-```python
-from hivemind_plugin_manager import BinaryDataHandlerProtocolFactory
-
-# Create a binary data handler protocol instance
-binary_data_handler_instance = BinaryDataHandlerProtocolFactory.create("hivemind-audio-binary-protocol-plugin")
-```
-
-## Plugin Types
-
-<div align="center">
-  <img src="https://github.com/user-attachments/assets/160ebc5c-da61-4175-98dd-ade24bb218e3" alt="HiveMind Plugin Manager" width="800">
-</div>
-
-### 1. Database plugins
-
-Supports multiple database systems:
-
-- **JSON database**: stores data in JSON format ([hivemind-json-db-plugin](https://github.com/JarbasHiveMind/hivemind-json-db-plugin)).
-- **SQLite database**: stores data locally with SQLite ([hivemind-sqlite-database](https://github.com/JarbasHiveMind/hivemind-sqlite-database)).
-- **Redis database**: stores data with Redis, for distributed caching and storage ([hivemind-redis-database](https://github.com/JarbasHiveMind/hivemind-redis-database)).
-
-### 2. Agent protocol plugins
-
-Supports communication protocols for agents:
-
-- **OVOS protocol**: connects to OVOS-based agents ([hivemind-ovos-agent-plugin](https://github.com/JarbasHiveMind/hivemind-ovos-agent-plugin)).
-- **Persona protocol**: connects to the Persona framework.
-
-### 3. Network protocol plugins
-
-Supports network communication protocols:
-
-- **WebSocket protocol**: real-time, bidirectional communication over WebSockets ([hivemind-websocket-protocol](https://github.com/JarbasHiveMind/hivemind-websocket-protocol)).
-
-### 4. Binary data handler protocol plugins
-
-Handles binary data, like audio, with a specialized protocol ([hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol)).
-
-## Related projects
-
-- [HiveMind-core](https://github.com/JarbasHiveMind/HiveMind-core): the HiveMind server that consumes these plugins.
-- [hivemind-json-db-plugin](https://github.com/JarbasHiveMind/hivemind-json-db-plugin): database plugin for JSON.
-- [hivemind-sqlite-database](https://github.com/JarbasHiveMind/hivemind-sqlite-database): database plugin for SQLite.
-- [hivemind-redis-database](https://github.com/JarbasHiveMind/hivemind-redis-database): database plugin for Redis.
-- [hivemind-ovos-agent-plugin](https://github.com/JarbasHiveMind/hivemind-ovos-agent-plugin): agent protocol plugin for OVOS.
-- [hivemind-websocket-protocol](https://github.com/JarbasHiveMind/hivemind-websocket-protocol): network protocol plugin for WebSockets.
+- [hivemind-sqlite-database](https://github.com/JarbasHiveMind/hivemind-sqlite-database), [hivemind-json-db-plugin](https://github.com/JarbasHiveMind/hivemind-json-db-plugin) and [hivemind-redis-database](https://github.com/JarbasHiveMind/hivemind-redis-database): database plugins.
+- [hivemind-websocket-protocol](https://github.com/JarbasHiveMind/hivemind-websocket-protocol) and [hivemind-http-protocol](https://github.com/JarbasHiveMind/hivemind-http-protocol): network protocol plugins.
+- [hivemind-ovos-agent-plugin](https://github.com/JarbasHiveMind/hivemind-ovos-agent-plugin) and [hivemind-persona-agent-plugin](https://github.com/JarbasHiveMind/hivemind-persona-agent-plugin): agent protocol plugins.
 - [hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol): binary protocol plugin for audio.
 
 ## License
 
-See [LICENSE.md](LICENSE.md).
+Apache-2.0. See [LICENSE.md](LICENSE.md).
