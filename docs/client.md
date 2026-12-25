@@ -31,7 +31,7 @@ The constructor raises `ValueError` when `client_id` is not an `int` or `is_admi
 
 hivemind-core 5.4.22a1 enforces the three `can_` permissions. It closes the connection of a client that sends a `BROADCAST`, `ESCALATE`, `QUERY`, `PROPAGATE` or `CASCADE` message without permission.
 
-An empty `allowed_types` denies each message. hivemind-core enforces the list. Add a type with `hivemind-core allow-msg <type> <client id>`.
+An empty `allowed_types` denies each bus message and each binary payload that the client sends for the agent. hivemind-core enforces the list. The three `can_` permissions control the other message types. Add a type with `hivemind-core allow-msg <type> <client id>`.
 
 ## Serialize
 

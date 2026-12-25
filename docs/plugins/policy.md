@@ -99,7 +99,7 @@ hivemind-core 5.4.22a1 does these things:
 - When `apply` raises or returns another object, it denies with `policy_error`, also for an optional plugin.
 - It ignores the mutations of `review_binary`, and of a denial.
 - It logs an exception from `observe` and continues.
-- When a plugin of the chain does not load, it denies each message and binary payload. Data that passes the two built-in checks gets the code `policy_chain_unavailable`.
+- When a plugin of the chain does not load, it denies each message for the agent and each binary payload. Data that passes the two built-in checks gets the code `policy_chain_unavailable`.
 
 `client.is_admin` does not skip a plugin. A plugin that treats administrators differently must test it.
 
