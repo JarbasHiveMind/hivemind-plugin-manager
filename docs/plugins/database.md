@@ -1,248 +1,114 @@
-# Database Plugin Guide
+# Database plugins
+<!-- agent-hint
+covers: the AbstractDB contract, the safe writes, revoked rows and schema versions
+source: hivemind_plugin_manager/database.py
+generated: no
+verify: python3 docs/check_examples.py
+see: ../client.md
+-->
 
-Database plugins store and retrieve `Client` records — the credentials/permissions of every
-device that connects to a HiveMind node. HPM ships no database implementation itself; it
-defines the abstract contract that every implementation must satisfy.
+A database plugin stores the [client records](../client.md) of a server. Subclass `AbstractDB` for a local store, or `AbstractRemoteDB` for a network store, and register the class in the group `hivemind.database`.
 
----
+## Example
 
-## Choose Your Base Class
-
-| Base class | Use when |
-|---|---|
-| `AbstractDB` | Storage is local (file, SQLite, in-memory) |
-| `AbstractRemoteDB` | Storage requires a network connection (Redis, REST API, etc.) |
-
-`AbstractRemoteDB` extends `AbstractDB` with `host` and `port` dataclass fields and
-re-declares the same abstract methods so IDEs show the correct signature.
-
-Sources:
-- `AbstractDB` — `hivemind_plugin_manager/database.py:158`
-- `AbstractRemoteDB` — `hivemind_plugin_manager/database.py:266`
-
----
-
-## AbstractDB Contract
-
-### Required (abstract) methods
+This store keeps the rows in memory.
 
 ```python
-def add_item(self, client: Client) -> bool: ...
-def search_by_value(self, key: str,
-                    val: Union[str, bool, int, float]) -> List[Client]: ...
-def __len__(self) -> int: ...
-def __iter__(self) -> Iterable[Client]: ...
-```
+from dataclasses import dataclass
+from typing import Iterator, List
 
-### Provided (concrete) methods — override only if needed
-
-| Method | Default behaviour | Source |
-|---|---|---|
-| `delete_item(client)` | Replaces entry with `Client(client_id=..., api_key="revoked")` — **does not remove the row** | `database.py:181` |
-| `update_item(client)` | Delegates to `add_item(client)` | `database.py:195` |
-| `replace_item(old, new)` | Calls `delete_item(old)` then `add_item(new)` | `database.py:207` |
-| `sync()` | No-op; override to reload from disk | `database.py:252` |
-| `commit()` | Returns `True`; override to flush writes | `database.py:256` |
-
-### Dataclass fields
-
-```python
-@dataclass
-class AbstractDB(abc.ABC):
-    name: str = "clients"
-    subfolder: str = "hivemind-core"
-    password: Optional[str] = None
-```
-
-`name` and `subfolder` map to XDG data paths in file-backed implementations.
-
----
-
-## AbstractRemoteDB Contract
-
-Same abstract methods as `AbstractDB`, plus:
-
-```python
-@dataclass
-class AbstractRemoteDB(AbstractDB):
-    host: str = "127.0.0.1"
-    port: Optional[int] = None
-    name: str = "clients"
-    subfolder: str = "hivemind-core"
-    password: Optional[str] = None
-```
-
-Source: `hivemind_plugin_manager/database.py:267`
-
-`DatabaseFactory.create` detects `issubclass(plugin, AbstractRemoteDB)` and passes `host`
-and `port` to the constructor. Source: `hivemind_plugin_manager/__init__.py:33`
-
----
-
-## Concrete Walkthrough — Local Plugin
-
-```python
-# my_package/db.py
-from dataclasses import dataclass, field
-from typing import List, Iterable, Union
 from hivemind_plugin_manager.database import AbstractDB, Client
 
 
 @dataclass
-class JsonFileDB(AbstractDB):
-    """Minimal JSON-file-backed database."""
-    # AbstractDB already provides: name, subfolder, password
-    # Add your own fields here if needed.
-
+class MemoryDB(AbstractDB):
     def __post_init__(self):
-        import json, os
-        from ovos_utils.xdg_utils import xdg_data_home
-        self._path = os.path.join(
-            xdg_data_home(), self.subfolder, f"{self.name}.json"
-        )
-        os.makedirs(os.path.dirname(self._path), exist_ok=True)
-        try:
-            with open(self._path) as f:
-                raw = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            raw = []
-        self._data: List[Client] = [Client.deserialize(r) for r in raw]
-
-    # --- required ---
+        self._rows = {}
 
     def add_item(self, client: Client) -> bool:
-        for i, c in enumerate(self._data):
-            if c.client_id == client.client_id:
-                self._data[i] = client
-                return self.commit()
-        self._data.append(client)
-        return self.commit()
-
-    def search_by_value(self, key: str,
-                        val: Union[str, bool, int, float]) -> List[Client]:
-        return [c for c in self._data if getattr(c, key, None) == val]
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-    def __iter__(self) -> Iterable[Client]:
-        return iter(self._data)
-
-    # --- optional overrides ---
-
-    def commit(self) -> bool:
-        import json
-        with open(self._path, "w") as f:
-            json.dump([c.__dict__ for c in self._data], f, indent=2)
+        self._rows[client.client_id] = client
         return True
 
-    def sync(self):
-        self.__post_init__()
-```
-
----
-
-## Concrete Walkthrough — Remote Plugin
-
-```python
-# my_package/remote_db.py
-import redis
-from dataclasses import dataclass
-from typing import List, Iterable, Union
-from hivemind_plugin_manager.database import AbstractRemoteDB, Client
-
-
-@dataclass
-class RedisDB(AbstractRemoteDB):
-    # AbstractRemoteDB provides: host, port, name, subfolder, password
-
-    def __post_init__(self):
-        self._r = redis.Redis(
-            host=self.host,
-            port=self.port or 6379,
-            password=self.password,
-            decode_responses=True,
-        )
-
-    def add_item(self, client: Client) -> bool:
-        self._r.hset(self.name, client.client_id, client.serialize())
-        return True
-
-    def search_by_value(self, key: str,
-                        val: Union[str, bool, int, float]) -> List[Client]:
-        return [c for c in self if getattr(c, key, None) == val]
+    def search_by_value(self, key, val) -> List[Client]:
+        return [c for c in self if c[key] == val]
 
     def __len__(self) -> int:
-        return self._r.hlen(self.name)
+        return len(self._rows)
 
-    def __iter__(self) -> Iterable[Client]:
-        for raw in self._r.hvals(self.name):
-            yield Client.deserialize(raw)
+    def __iter__(self) -> Iterator[Client]:
+        return iter(list(self._rows.values()))
 ```
 
----
+## Fields
 
-## Entry-Point Registration
+`AbstractDB` has `name` (`"clients"`), `subfolder` (`"hivemind-core"`) and `password` (`None`). `AbstractRemoteDB` adds `host` (`"127.0.0.1"`) and `port` (`None`).
 
-```python
-# setup.py
-entry_points={
-    "hivemind.database": [
-        "my-json-db-plugin = my_package.db:JsonFileDB",
-        "my-redis-db-plugin = my_package.remote_db:RedisDB",
-    ]
-}
-```
+hivemind-core 5.4.22a1 gives each key of the block `database.<name>` of `server.json` to the constructor. A setting of your plugin is thus a dataclass field with a default.
 
-The entry-point group must be exactly `"hivemind.database"` — the value of
-`HiveMindPluginTypes.DATABASE`. Source: `hivemind_plugin_manager/__init__.py:11`
+## Methods
 
----
-
-## The `delete_item` Tombstone Pattern
-
-`AbstractDB.delete_item` does **not** remove the row. It replaces the entry with a
-tombstone:
-
-```python
-client = Client(client_id=client.client_id, api_key="revoked")
-return self.update_item(client)
-```
-
-Source: `hivemind_plugin_manager/database.py:192`
-
-This prevents `client_id` reuse. If your storage backend requires a true delete (e.g. you
-have a unique constraint on `api_key`), override `delete_item` and implement the tombstone
-yourself, or skip the tombstone and rely on your own ID-sequencing strategy.
-
----
-
-## The `Client` Object
-
-See [Concepts — The Client Dataclass](../concepts.md#the-client-dataclass) for the full
-field listing. Useful helpers:
-
-- `Client.serialize()` → JSON string — `database.py:71`
-- `Client.deserialize(str | dict)` → `Client` — `database.py:81`
-- `cast2client(value)` — converts `str`, `dict`, or `list` to `Client` / `List[Client]` — `database.py:15`
-
-### Storing plugin-specific data on a Client
-
-Use the `metadata: Dict[str, Any]` field for anything plugin-specific (routing hints,
-external IDs, feature flags). It round-trips through `serialize` / `deserialize` as-is,
-so backends storing `client.serialize()` get it for free — no schema changes needed.
-
-`deserialize` is also forward-compatible: if a backend wrote rows in an earlier
-version where a key sat at the top level of the JSON, it will be folded into
-`metadata` automatically when read back. So you can migrate a custom field into
-`metadata` without rewriting existing rows.
-
----
-
-## Known Implementations
-
-| Package | Entry-point name | Type |
+<!-- table: db-methods -->
+| Method | Required | What it does |
 |---|---|---|
-| `hivemind-json-db-plugin` | `hivemind-json-db-plugin` | Local (`AbstractDB`) |
-| `hivemind-sqlite-db-plugin` | `hivemind-sqlite-db-plugin` | Local (`AbstractDB`) |
-| `hivemind-redis-db-plugin` | `hivemind-redis-db-plugin` | Remote (`AbstractRemoteDB`) |
+| `add_item` | yes | stores a client, and replaces the row with the same `client_id` |
+| `search_by_value` | yes | returns the clients whose field equals the value |
+| `__len__` | yes | counts the rows |
+| `__iter__` | yes | gives each row, revoked rows included |
+| `insert_item` | no | stores a new client under a new id, and returns the id |
+| `replace_item_if_unchanged` | no | writes a row only when it did not change |
+| `touch_item` | no | writes `last_seen` only |
+| `delete_item` | no | revokes a row |
+| `update_item` | no | calls `add_item` |
+| `replace_item` | no | calls `delete_item`, then `add_item` |
+| `get_client_by_id` | no | finds a row with `search_by_value` |
+| `get_client_by_api_key` | no | finds a row with `search_by_value` |
+| `refresh` | no | reads one row again, by default with `get_client_by_id` |
+| `sync` | no | reloads from disk, by default nothing |
+| `migrate` | no | changes old stored data, by default nothing |
+| `commit` | no | saves the changes, by default returns `True` |
+
+## Revoked rows
+
+`delete_item` does not remove a row. It writes a row with the same `client_id` and the access key `revoked`. The id is thus not used again.
+
+- `add_item` must replace a row with the same `client_id`. A second row would keep the old access key valid.
+- `__len__` must count revoked rows. hivemind-core 5.4.22a1 gives a new client the id `len(db) + 1`.
+- `revoked` is a mark and not an access key. Many rows can have it.
+
+## Safe writes between processes
+
+The server and its command line can open the same store. Three methods write without the loss of a change that another writer makes. They are in hivemind-plugin-manager 0.13.0a1 and later.
+
+| Method | Result | Errors |
+|---|---|---|
+| `insert_item(client)` | the new id. The id of `client` is ignored | `KeyInUseError` when a row holds the access key, `ValueError` for the key `revoked` |
+| `replace_item_if_unchanged(old, new)` | `False` when the row changed or is gone. `last_seen` is not compared and not written | `ValueError` for two different ids, `KeyInUseError` when another row holds the new access key |
+| `touch_item(client_id, api_key, last_seen)` | `False` when no row with this id and key was found | none for a missing row |
+
+Each method saves the change before it returns, and raises when the database fails. A `False` from `touch_item` does not prove a revoke, because a backend can hide a failed read.
+
+The default of each method uses `add_item`, `update_item` and `commit`. The defaults protect only against each other and the default `delete_item`, and only in one process. When two processes can open your store, replace all three with one transaction or one lock each. Then set `atomic_writes = True` on the class. `Client.same_row(other)` compares two clients without `last_seen`.
+
+hivemind-core 5.4.22a1 does not call these three methods. It writes with `add_item`, `update_item` and `delete_item`.
+
+## Failures
+
+- When a read fails, raise. An empty result means that there is no such client.
+- When a write or a save fails, return `False` or raise.
+
+## Reads by the server
+
+hivemind-core 5.4.22a1 calls `refresh` for a connected client when its cached row is old, and from a periodic check (`revoke_check_interval` in `server.json`, default 30 seconds). Make `refresh` safe for more than one thread, and do not scan the whole store there.
+
+## Schema version
+
+`SCHEMA_VERSION` is `2`. It is the version of the `Client` shape. A backend stores the version of its data. At start, it does these steps:
+
+1. Call `self._check_forward_compat(stored)`. It raises `RuntimeError` when the data is newer than the code.
+2. When the stored version is lower than `SCHEMA_VERSION`, call `self.migrate(from_version=stored)` and store the new version.
+
+Write `migrate` so that a second run after a crash gives the same result. From version 1 to 2, it moves the top-level `skill_blacklist` and `intent_blacklist` values into `Client.metadata`.
+
+---
+
+[← Binary protocol plugins](binary-protocol.md) · [Home](../index.md) · [Next: Client record →](../client.md)
